@@ -61,6 +61,23 @@ pub fn split_instance(full: &str, service_type: &str) -> Option<String> {
     (!instance.is_empty()).then(|| instance.to_string())
 }
 
+// Instance name of a resolved service, as long as it belongs to the browsed type. `fullname`
+// is escaped ("Sala\.TV._airplay._tcp.local."); `instance_name_unescaped` returns just the
+// instance part ("Sala.TV"), so the type is checked on the escaped full name.
+fn resolved_instance(fullname: &str, ty_domain: &str) -> Option<String> {
+    let full = fullname.strip_suffix('.').unwrap_or(fullname);
+    let ty = ty_domain.strip_suffix('.').unwrap_or(ty_domain);
+    let cut = full.len().checked_sub(ty.len() + 1)?;
+    if !full.is_char_boundary(cut)
+        || !full[cut..].starts_with('.')
+        || !full[cut + 1..].eq_ignore_ascii_case(ty)
+    {
+        return None;
+    }
+    let instance = mdns_sd::instance_name_unescaped(fullname);
+    (!instance.is_empty()).then_some(instance)
+}
+
 fn mdns_error(e: mdns_sd::Error) -> Error {
     Error::protocol(format!("mDNS: {e}"))
 }
@@ -151,8 +168,7 @@ impl Browser {
             else {
                 continue;
             };
-            let unescaped = mdns_sd::instance_name_unescaped(&resolved.fullname);
-            let Some(instance) = split_instance(&unescaped, self.service_type) else {
+            let Some(instance) = resolved_instance(&resolved.fullname, &self.ty_domain) else {
                 continue;
             };
             let mut addrs: Vec<IpAddr> =
@@ -217,5 +233,25 @@ mod tests {
             Some("AABBCCDDEEFF@Sala")
         );
         assert_eq!(split_instance("x._raop._tcp.local", "_airplay._tcp"), None);
+    }
+
+    #[test]
+    fn resolved_instances() {
+        let ty = "_airplay._tcp.local.";
+        assert_eq!(
+            resolved_instance("Sala._airplay._tcp.local.", ty).as_deref(),
+            Some("Sala")
+        );
+        assert_eq!(
+            resolved_instance("AABBCCDDEEFF@Quarto._raop._tcp.local.", "_raop._tcp.local.")
+                .as_deref(),
+            Some("AABBCCDDEEFF@Quarto")
+        );
+        assert_eq!(
+            resolved_instance(r"Sala\.TV._AirPlay._tcp.local.", ty).as_deref(),
+            Some("Sala.TV")
+        );
+        assert_eq!(resolved_instance("Sala._raop._tcp.local.", ty), None);
+        assert_eq!(resolved_instance("._airplay._tcp.local.", ty), None);
     }
 }
