@@ -141,7 +141,10 @@ pub fn ensure_ok(what: &str, response: &Response) -> Result<()> {
     }
     let hint = match response.status {
         401 => " (el receptor pide contraseña; no está soportada todavía)",
-        403 => " (acceso denegado por el receptor)",
+        403 => {
+            " (acceso denegado por el receptor; si es un Mac, en Ajustes del Sistema › General › \
+             AirDrop y Handoff pon «Permitir AirPlay para» en «Cualquiera en la misma red»)"
+        }
         453 => " (el receptor está ocupado)",
         470 => " (se requiere PIN o emparejamiento)",
         _ => "",

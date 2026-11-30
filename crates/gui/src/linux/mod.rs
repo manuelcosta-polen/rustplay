@@ -91,6 +91,8 @@ struct State {
     receiver_on: bool,
     running_name: String,
     devices: Vec<DiscoveredDevice>,
+    // This PC's own receiver, which shows up in its own search and is hidden from the list.
+    own_id: String,
     mirror: Mirror,
     connected: Vec<String>,
     activity: Option<String>,
@@ -152,6 +154,9 @@ impl App {
                 receiver_on: false,
                 running_name: String::new(),
                 devices: Vec::new(),
+                own_id: rustplay_core::identity::Identity::load_or_create()
+                    .map(|i| hex_id(&i.device_id_string()))
+                    .unwrap_or_default(),
                 mirror: Mirror::Idle,
                 connected: Vec::new(),
                 activity: None,
@@ -818,7 +823,9 @@ impl App {
             let model = device.txt.get("model").cloned().unwrap_or_default();
             let address = device
                 .addrs
-                .first()
+                .iter()
+                .find(|a| a.is_ipv4())
+                .or_else(|| device.addrs.first())
                 .map(ToString::to_string)
                 .unwrap_or_default();
             let subtitle = if crate::privacy::hide_ips() {
@@ -830,11 +837,11 @@ impl App {
                 .title(glib::markup_escape_text(&name).as_str())
                 .subtitle(&subtitle)
                 .build();
-            row.add_prefix(&gtk::Image::from_icon_name("tv-symbolic"));
-            let busy = match &state.mirror {
-                Mirror::Active(k) | Mirror::Connecting(k) if *k == key => true,
-                _ => false,
-            };
+            row.add_prefix(&gtk::Image::from_icon_name("video-display-symbolic"));
+            let busy = matches!(
+                &state.mirror,
+                Mirror::Active(k) | Mirror::Connecting(k) if *k == key
+            );
             let button = gtk::Button::builder()
                 .label(if busy {
                     t("common.stop")
@@ -1015,7 +1022,13 @@ impl App {
                 }
             }
             Event::Devices(list) => {
-                self.state.borrow_mut().devices = list;
+                let mut state = self.state.borrow_mut();
+                let own = state.own_id.clone();
+                state.devices = list
+                    .into_iter()
+                    .filter(|d| own.is_empty() || hex_id(&device_key(d)) != own)
+                    .collect();
+                drop(state);
                 self.rebuild_devices();
                 self.refresh_send_status();
             }
@@ -1259,4 +1272,12 @@ fn video_texts() -> VideoTexts {
         subtitles_off: t("video.controls.subtitles_off").to_owned(),
         live: t("video.controls.live").to_owned(),
     }
+}
+
+// Device IDs compared as bare upper-case hex ("aa:bb:..." and "AABB..." match).
+fn hex_id(text: &str) -> String {
+    text.chars()
+        .filter(char::is_ascii_hexdigit)
+        .collect::<String>()
+        .to_ascii_uppercase()
 }
