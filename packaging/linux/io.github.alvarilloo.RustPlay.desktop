@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Name=RustPlay
+GenericName=AirPlay receiver and sender
+GenericName[es]=Receptor y emisor AirPlay
+GenericName[pt]=Recetor e emissor AirPlay
+Comment=Show your iPhone on this computer, or this computer on a TV
+Comment[es]=Muestra tu iPhone en este ordenador, o este ordenador en una TV
+Comment[pt]=Mostra o iPhone neste computador, ou este computador numa TV
+Exec=rustplay
+Icon=io.github.alvarilloo.RustPlay
+Terminal=false
+Categories=AudioVideo;Video;Network;
+Keywords=airplay;mirror;screen;cast;iphone;ipad;apple;tv;
+StartupNotify=true

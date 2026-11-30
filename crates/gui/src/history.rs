@@ -273,9 +273,23 @@ pub fn civil(day: i64) -> (i64, u32, u32) {
     (y, m, d)
 }
 
+#[cfg(windows)]
 const TIME_ZONE_ID_DAYLIGHT: u32 = 2;
 
 // Local time minus UTC, in seconds, for now.
+#[cfg(not(windows))]
+pub fn local_offset_secs() -> i64 {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() as libc::time_t);
+    // SAFETY: localtime_r writes into the zeroed struct it is given.
+    unsafe {
+        let mut tm: libc::tm = std::mem::zeroed();
+        libc::localtime_r(&now, &mut tm);
+        i64::from(tm.tm_gmtoff)
+    }
+}
+
+// Local time minus UTC, in seconds, for now.
+#[cfg(windows)]
 pub fn local_offset_secs() -> i64 {
     use windows::Win32::System::Time::{GetTimeZoneInformation, TIME_ZONE_INFORMATION};
     let mut info = TIME_ZONE_INFORMATION::default();

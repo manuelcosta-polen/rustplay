@@ -1,6 +1,10 @@
 pub mod crypto;
 pub mod error;
 pub mod identity;
+#[cfg(windows)]
+pub mod mdns;
+#[cfg(target_os = "linux")]
+#[path = "mdns_linux.rs"]
 pub mod mdns;
 pub mod net;
 pub mod media;

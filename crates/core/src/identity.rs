@@ -2,11 +2,14 @@ use std::path::{Path, PathBuf};
 
 use ed25519_dalek::{SigningKey, VerifyingKey};
 use plist::{Dictionary, Value};
+#[cfg(windows)]
 use windows::Win32::Foundation::ERROR_BUFFER_OVERFLOW;
+#[cfg(windows)]
 use windows::Win32::NetworkManagement::IpHelper::{
     GAA_FLAG_INCLUDE_GATEWAYS, GAA_FLAG_SKIP_ANYCAST, GAA_FLAG_SKIP_DNS_SERVER,
     GAA_FLAG_SKIP_MULTICAST, GetAdaptersAddresses, IP_ADAPTER_ADDRESSES_LH,
 };
+#[cfg(windows)]
 use windows::Win32::NetworkManagement::Ndis::IfOperStatusUp;
 
 use crate::{Error, Result};
@@ -216,10 +219,7 @@ pub fn data_dir() -> Result<PathBuf> {
         std::fs::create_dir_all(&dir)?;
         return Ok(dir);
     }
-    let base = std::env::var_os("APPDATA")
-        .filter(|v| !v.is_empty())
-        .ok_or_else(|| Error::protocol("la variable APPDATA no está definida"))?;
-    let dir = PathBuf::from(base).join(DATA_DIR);
+    let dir = platform_data_base()?.join(DATA_DIR);
     std::fs::create_dir_all(&dir)?;
     Ok(dir)
 }
@@ -228,7 +228,24 @@ pub fn client_pairings_path() -> Result<PathBuf> {
     Ok(data_dir()?.join(CLIENT_PAIRINGS_FILE))
 }
 
+#[cfg(windows)]
 const DATA_DIR: &str = "RustPlay";
+// ~/.local/share/rustplay, following the XDG base directory convention.
+#[cfg(not(windows))]
+const DATA_DIR: &str = "rustplay";
+
+#[cfg(windows)]
+fn platform_data_base() -> Result<PathBuf> {
+    std::env::var_os("APPDATA")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .ok_or_else(|| Error::protocol("la variable APPDATA no está definida"))
+}
+
+#[cfg(not(windows))]
+fn platform_data_base() -> Result<PathBuf> {
+    dirs::data_dir().ok_or_else(|| Error::protocol("no se encontró la carpeta de datos del usuario (HOME)"))
+}
 
 fn fixed_data<const N: usize>(dict: &Dictionary, key: &str) -> Result<[u8; N]> {
     match dict.get(key) {
@@ -257,6 +274,52 @@ fn random_mac() -> [u8; 6] {
     mac
 }
 
+// The MAC of the physical interface that carries the default route, preferring real hardware
+// (it has a `device` link in sysfs) over bridges, VPNs and containers.
+#[cfg(target_os = "linux")]
+fn primary_mac() -> Option<[u8; 6]> {
+    let routes = std::fs::read_to_string("/proc/net/route").unwrap_or_default();
+    let default_if: Vec<String> = routes
+        .lines()
+        .skip(1)
+        .filter_map(|l| {
+            let mut cols = l.split_whitespace();
+            let iface = cols.next()?;
+            (cols.next()? == "00000000").then(|| iface.to_string())
+        })
+        .collect();
+    let mut best: Option<(u8, [u8; 6])> = None;
+    for entry in std::fs::read_dir("/sys/class/net").ok()?.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if name == "lo" {
+            continue;
+        }
+        let path = entry.path();
+        let Ok(addr) = std::fs::read_to_string(path.join("address")) else { continue };
+        let Some(mac) = parse_mac(addr.trim()) else { continue };
+        if mac == [0u8; 6] {
+            continue;
+        }
+        let physical = path.join("device").exists();
+        let score = u8::from(default_if.contains(&name)) * 2 + u8::from(physical);
+        if best.is_none_or(|(s, _)| score > s) {
+            best = Some((score, mac));
+        }
+    }
+    best.map(|(_, mac)| mac)
+}
+
+#[cfg(target_os = "linux")]
+fn parse_mac(text: &str) -> Option<[u8; 6]> {
+    let mut mac = [0u8; 6];
+    let mut parts = text.split(':');
+    for byte in &mut mac {
+        *byte = u8::from_str_radix(parts.next()?, 16).ok()?;
+    }
+    parts.next().is_none().then_some(mac)
+}
+
+#[cfg(windows)]
 fn primary_mac() -> Option<[u8; 6]> {
     const IF_TYPE_ETHERNET: u32 = 6;
     const IF_TYPE_WIFI: u32 = 71;

@@ -4,7 +4,7 @@
 
 ### Your screen, anywhere.
 
-**A free, open-source AirPlay app for Windows — receive your iPhone on your PC, or send your PC to a TV.**
+**A free, open-source AirPlay app for Windows and Linux — receive your iPhone on your PC, or send your PC to a TV.**
 
 🆓 Free · 🔓 Open source · 🚫 No ads · ⚡ GPU accelerated · 🦀 Written in Rust
 
@@ -261,6 +261,30 @@ cargo clippy --workspace --all-targets -- -D warnings
 ```
 
 Packaging scripts live in [`packaging/`](packaging): `build-installer.ps1` (Inno Setup), `build-msix.ps1` and `build-portable.ps1`.
+
+### 🐧 Linux (Debian, Ubuntu and derivatives)
+
+RustPlay also runs on Linux, with a GTK 4 + libadwaita interface. Video and audio go through GStreamer (VA-API hardware decoding and encoding when available), sound through PipeWire/PulseAudio, and screen sharing through the desktop portal, so it works on both Wayland and X11.
+
+Requirements: Debian 13, Ubuntu 24.04 or newer (GTK ≥ 4.8, libadwaita ≥ 1.4).
+
+```bash
+sudo apt install build-essential pkg-config libgtk-4-dev libadwaita-1-dev \
+  libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libasound2-dev \
+  gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav \
+  gstreamer1.0-gtk4 gstreamer1.0-pipewire gstreamer1.0-pulseaudio gstreamer1.0-plugins-ugly
+cargo build --release -p rustplay -p rustplay-cli
+./target/release/RustPlay
+```
+
+Build a `.deb` package with `cargo install cargo-deb` and then `packaging/linux/build-deb.sh`; it lands in `target/debian/`.
+
+Notes for Linux:
+
+- **Firewall:** if `ufw` is on, allow mDNS and the AirPlay ports: `sudo ufw allow 5353/udp`, `sudo ufw allow 7000/tcp` and the UDP range your devices use (or allow the local network).
+- **Sending your screen:** the first time, the desktop asks which screen or window to share; the choice is remembered.
+- **Hardware video:** install `gstreamer1.0-vaapi` (Intel/AMD) for GPU decoding and encoding. Set `RUSTPLAY_SOFTWARE_DECODE=1` to force software decoding.
+- **Differences from Windows:** "always on top" and window position locking are not available on Wayland, the blurred background and the slow zoom on photos are not drawn yet, and windows are chosen in the system dialog instead of a list.
 
 ## 📜 License
 

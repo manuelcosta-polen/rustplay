@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
-description = "RustPlay: duplicación de pantalla y audio para Windows"
+description = "RustPlay: duplicación de pantalla y audio para Windows y Linux"
 
 [[bin]]
 name = "RustPlay"
@@ -21,7 +21,7 @@ plist.workspace = true
 serde_json = "1.0"
 sha2 = "0.11"
 
-[dependencies.windows]
+[target.'cfg(windows)'.dependencies.windows]
 workspace = true
 features = [
     "ApplicationModel",
@@ -69,11 +69,38 @@ features = [
     "Win32_UI_WindowsAndMessaging",
 ]
 
-[dependencies.windows-numerics]
+[target.'cfg(windows)'.dependencies.windows-numerics]
 version = "0.3"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk4 = { version = "0.11", features = ["v4_8"] }
+libadwaita = { version = "0.9", features = ["v1_4"] }
+libc = "0.2"
 
 [build-dependencies]
 embed-resource = "3.0"
+
+# Debian/Ubuntu package, built with `cargo deb -p rustplay` (see packaging/linux/build-deb.sh).
+[package.metadata.deb]
+name = "rustplay"
+maintainer = "RustPlay contributors"
+copyright = "RustPlay contributors"
+license-file = ["../../LICENSE", "0"]
+section = "video"
+priority = "optional"
+extended-description = """\
+Receive the screen and sound of an iPhone, iPad or Mac on this computer, or send this \
+computer's screen to an Apple TV, a smart TV or an AirPlay speaker."""
+depends = "$auto, libgtk-4-1 (>= 4.8), libadwaita-1-0 (>= 1.4), gstreamer1.0-plugins-base, gstreamer1.0-plugins-good, gstreamer1.0-plugins-bad, gstreamer1.0-libav"
+recommends = "gstreamer1.0-gtk4, gstreamer1.0-pipewire, gstreamer1.0-pulseaudio, gstreamer1.0-plugins-ugly, gstreamer1.0-vaapi, xdg-desktop-portal, pipewire-pulse"
+assets = [
+    ["target/release/RustPlay", "usr/bin/rustplay", "755"],
+    ["target/release/rustplay-cli", "usr/bin/rustplay-cli", "755"],
+    ["../../packaging/linux/io.github.alvarilloo.RustPlay.desktop", "usr/share/applications/", "644"],
+    ["assets/logo.png", "usr/share/icons/hicolor/256x256/apps/io.github.alvarilloo.RustPlay.png", "644"],
+    ["assets/logo.svg", "usr/share/icons/hicolor/scalable/apps/io.github.alvarilloo.RustPlay.svg", "644"],
+    ["../../README.md", "usr/share/doc/rustplay/README.md", "644"],
+]
 
 [lints]
 workspace = true

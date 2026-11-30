@@ -389,6 +389,8 @@ impl Settings {
     }
 
     pub fn save(&self) {
+        // Screenshot previews (Windows only) must not overwrite the real settings.
+        #[cfg(windows)]
         if crate::preview::active() {
             return;
         }

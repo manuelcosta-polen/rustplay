@@ -3,6 +3,7 @@ use std::fmt::Display;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+#[cfg(windows)]
 use windows::Win32::Globalization::{GetUserDefaultUILanguage, LCIDToLocaleName};
 
 // Flat JSON objects whose keys look like "send.settings.image", by ISO 639-1 code.
@@ -32,7 +33,19 @@ fn position(code: &str) -> Option<usize> {
     SOURCES.iter().position(|(c, _)| *c == code)
 }
 
+// Desktop language as an ISO 639-1 code from the usual locale variables, e.g. "es" for es_ES.UTF-8.
+#[cfg(not(windows))]
+fn system_code() -> String {
+    ["LC_ALL", "LC_MESSAGES", "LANGUAGE", "LANG"]
+        .iter()
+        .filter_map(|v| std::env::var(v).ok())
+        .find(|v| !v.is_empty() && v != "C" && v != "POSIX")
+        .and_then(|v| v.split([':', '_', '.', '-']).next().map(str::to_ascii_lowercase))
+        .unwrap_or_default()
+}
+
 // Windows display language as an ISO 639-1 code, e.g. "es" for es-ES.
+#[cfg(windows)]
 fn system_code() -> String {
     let mut name = [0u16; 85];
     let len = unsafe { LCIDToLocaleName(u32::from(GetUserDefaultUILanguage()), Some(&mut name), 0) };

@@ -27,11 +27,12 @@ sha1 = "0.11"
 num-bigint = "0.4"
 chacha20 = "0.10"
 poly1305 = "0.9"
+[target.'cfg(windows)'.dependencies]
 windows-numerics = "0.3"
 windows-core = "0.62"
 windows-future = "0.3"
 
-[dependencies.windows]
+[target.'cfg(windows)'.dependencies.windows]
 workspace = true
 features = [
     "Win32_Foundation",
@@ -84,6 +85,23 @@ features = [
     "Win32_System_WinRT_Direct3D11",
     "Win32_System_WinRT_Graphics_Capture",
 ]
+
+[target.'cfg(target_os = "linux")'.dependencies]
+gstreamer = "0.25"
+gstreamer-app = "0.25"
+gstreamer-video = "0.25"
+mdns-sd = "0.22"
+if-addrs = "0.15"
+dirs = "7"
+gtk4 = { version = "0.11", features = ["v4_8"] }
+png = "0.18"
+libc = "0.2"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+ashpd = { version = "0.14", default-features = false, features = ["tokio", "screencast"] }
+cpal = { version = "0.18", features = ["pulseaudio"] }
+symphonia-core = "0.6"
+symphonia-codec-alac = "0.6"
+symphonia-codec-aac = "0.6"
 
 [lints]
 workspace = true

@@ -149,8 +149,13 @@ fn describe(error: &Error) -> String {
         Error::Io(e) if e.kind() == io::ErrorKind::PermissionDenied => format!(
             "acceso denegado ({e}). Comprueba que el Firewall de Windows permite la aplicación en redes privadas."
         ),
+        #[cfg(windows)]
         Error::Windows(_) => format!(
             "{error}. Si el problema persiste, comprueba que el servicio «Cliente DNS» está activo y que el Firewall de Windows permite la aplicación en redes privadas."
+        ),
+        #[cfg(target_os = "linux")]
+        Error::Media(_) | Error::Glib(_) | Error::GstBool(_) | Error::GstState(_) => format!(
+            "{error}. Comprueba que GStreamer y sus complementos están instalados (gstreamer1.0-plugins-good, -bad, -libav, -gtk4, -pipewire)."
         ),
         _ => error.to_string(),
     }

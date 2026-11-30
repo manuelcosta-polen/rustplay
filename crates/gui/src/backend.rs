@@ -10,11 +10,14 @@ use rustplay_tx::{MirrorOptions, Session};
 use tokio::runtime::Runtime;
 use tokio::sync::{mpsc as tmpsc, oneshot};
 use tokio::task::JoinHandle;
+#[cfg(windows)]
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 
 use crate::i18n::{t, tf};
+#[cfg(windows)]
 use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_APP};
 
+#[cfg(windows)]
 pub const WM_BACKEND: u32 = WM_APP + 1;
 
 // Seconds to wait before each reconnection attempt; the whole schedule adds up to about a minute.
@@ -64,18 +67,19 @@ pub enum Event {
     ReceiverStopped { error: Option<String> },
 }
 
+// Called after each event so the interface thread wakes up and polls.
+pub type Wake = Arc<dyn Fn() + Send + Sync>;
+
 #[derive(Clone)]
 struct Sink {
     events: mpsc::Sender<Event>,
-    hwnd: isize,
+    wake: Wake,
 }
 
 impl Sink {
     fn emit(&self, event: Event) {
         if self.events.send(event).is_ok() {
-            unsafe {
-                let _ = PostMessageW(Some(HWND(self.hwnd as _)), WM_BACKEND, WPARAM(0), LPARAM(0));
-            }
+            (self.wake)();
         }
     }
 }
@@ -87,7 +91,15 @@ pub struct Backend {
 }
 
 impl Backend {
+    #[cfg(windows)]
     pub fn start(hwnd: HWND) -> io::Result<Self> {
+        let hwnd = hwnd.0 as isize;
+        Self::start_with(Arc::new(move || unsafe {
+            let _ = PostMessageW(Some(HWND(hwnd as _)), WM_BACKEND, WPARAM(0), LPARAM(0));
+        }))
+    }
+
+    pub fn start_with(wake: Wake) -> io::Result<Self> {
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
             .thread_name("rustplay-net")
@@ -95,7 +107,7 @@ impl Backend {
             .build()?;
         let (commands, rx) = tmpsc::unbounded_channel();
         let (tx, events) = mpsc::channel();
-        let sink = Sink { events: tx, hwnd: hwnd.0 as isize };
+        let sink = Sink { events: tx, wake };
         runtime.spawn(run(rx, sink));
         Ok(Self { runtime, commands, events })
     }

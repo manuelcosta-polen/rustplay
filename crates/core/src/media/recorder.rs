@@ -8,11 +8,20 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+#[cfg(target_os = "linux")]
+use gstreamer as gst;
+#[cfg(target_os = "linux")]
+use gstreamer::prelude::*;
+#[cfg(windows)]
 use windows::Win32::Media::MediaFoundation::*;
+#[cfg(windows)]
 use windows::Win32::System::Com::CoTaskMemFree;
+#[cfg(windows)]
 use windows::Win32::UI::Shell::{FOLDERID_Pictures, FOLDERID_Videos, KF_FLAG_DEFAULT, SHGetKnownFolderPath};
+#[cfg(windows)]
 use windows::core::{GUID, HSTRING};
 
+#[cfg(windows)]
 use super::mf;
 use crate::{Error, Result};
 
@@ -27,6 +36,7 @@ const PREROLL_STEP: i64 = 10_000;
 const FRAME_DURATION: i64 = TICKS / 60;
 // Audio that falls this far behind the wall clock (the sender paused it) is padded with silence.
 const AUDIO_GAP: i64 = TICKS / 5;
+#[cfg(windows)]
 const AAC_BYTES_PER_SECOND: u32 = 24_000;
 const IDLE_WAIT: Duration = Duration::from_millis(50);
 // Bytes kept since the last keyframe so a recording can start between keyframes.
@@ -476,6 +486,7 @@ impl GopCache {
 
 // ----------------------------------------------------------------------------- file naming
 
+#[cfg(windows)]
 fn known_folder(id: &GUID) -> Option<PathBuf> {
     // SAFETY: la cadena devuelta se copia y se libera con CoTaskMemFree.
     unsafe {
@@ -486,6 +497,7 @@ fn known_folder(id: &GUID) -> Option<PathBuf> {
     }
 }
 
+#[cfg(windows)]
 fn home_folder(id: &GUID, fallback: &str) -> PathBuf {
     known_folder(id)
         .or_else(|| std::env::var_os("USERPROFILE").map(|home| PathBuf::from(home).join(fallback)))
@@ -494,6 +506,7 @@ fn home_folder(id: &GUID, fallback: &str) -> PathBuf {
 }
 
 // Videos\RustPlay.
+#[cfg(windows)]
 pub fn default_recordings_dir() -> PathBuf {
     if let Some(dir) = crate::identity::portable_exe_dir() {
         return dir.join("Recordings");
@@ -502,6 +515,7 @@ pub fn default_recordings_dir() -> PathBuf {
 }
 
 // Pictures\RustPlay.
+#[cfg(windows)]
 pub fn default_screenshots_dir() -> PathBuf {
     if let Some(dir) = crate::identity::portable_exe_dir() {
         return dir.join("Screenshots");
@@ -509,7 +523,49 @@ pub fn default_screenshots_dir() -> PathBuf {
     home_folder(&FOLDERID_Pictures, "Pictures")
 }
 
+// ~/Videos/RustPlay and ~/Pictures/RustPlay (the XDG user folders, whatever their local name).
+#[cfg(target_os = "linux")]
+fn xdg_folder(dir: Option<PathBuf>, fallback: &str) -> PathBuf {
+    dir.or_else(|| dirs::home_dir().map(|home| home.join(fallback)))
+        .unwrap_or_else(|| PathBuf::from(fallback))
+        .join("RustPlay")
+}
+
+#[cfg(target_os = "linux")]
+pub fn default_recordings_dir() -> PathBuf {
+    xdg_folder(dirs::video_dir(), "Videos")
+}
+
+#[cfg(target_os = "linux")]
+pub fn default_screenshots_dir() -> PathBuf {
+    xdg_folder(dirs::picture_dir(), "Pictures")
+}
+
 // "RustPlay 2026-11-15 14.03.22", from the local time.
+#[cfg(target_os = "linux")]
+pub fn timestamp_stem() -> String {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as libc::time_t);
+    // SAFETY: localtime_r writes into the zeroed struct it is given.
+    let t = unsafe {
+        let mut tm: libc::tm = std::mem::zeroed();
+        libc::localtime_r(&now, &mut tm);
+        tm
+    };
+    format!(
+        "RustPlay {:04}-{:02}-{:02} {:02}.{:02}.{:02}",
+        t.tm_year + 1900,
+        t.tm_mon + 1,
+        t.tm_mday,
+        t.tm_hour,
+        t.tm_min,
+        t.tm_sec
+    )
+}
+
+// "RustPlay 2026-11-15 14.03.22", from the local time.
+#[cfg(windows)]
 pub fn timestamp_stem() -> String {
     // SAFETY: sin parámetros.
     let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
@@ -533,12 +589,24 @@ pub fn unique_path(folder: &Path, stem: &str, ext: &str) -> PathBuf {
 
 // --------------------------------------------------------------------------- writer thread
 
+#[cfg(windows)]
 fn pack(a: u32, b: u32) -> u64 {
     (u64::from(a) << 32) | u64::from(b)
 }
 
+#[cfg(windows)]
+type Sink = IMFSinkWriter;
+
+// The MP4 muxing pipeline: H.264 passes through, PCM is encoded to AAC.
+#[cfg(target_os = "linux")]
+struct Sink {
+    pipeline: gst::Pipeline,
+    video: gstreamer_app::AppSrc,
+    audio: Option<gstreamer_app::AppSrc>,
+}
+
 struct Writer {
-    sink: IMFSinkWriter,
+    sink: Sink,
     video: u32,
     audio: Option<(u32, AudioSpec)>,
     path: PathBuf,
@@ -552,6 +620,7 @@ struct Writer {
     frames: u64,
 }
 
+#[cfg(windows)]
 fn video_type(sps: &[u8], params: &[u8]) -> Result<IMFMediaType> {
     let (w, h) = sps_dimensions(sps).ok_or_else(|| Error::Media("SPS de vídeo no válido".into()))?;
     // SAFETY: tipo de medio recién creado.
@@ -569,6 +638,7 @@ fn video_type(sps: &[u8], params: &[u8]) -> Result<IMFMediaType> {
     }
 }
 
+#[cfg(windows)]
 fn aac_type(spec: AudioSpec) -> Result<IMFMediaType> {
     // SAFETY: tipo de medio recién creado.
     unsafe {
@@ -584,6 +654,104 @@ fn aac_type(spec: AudioSpec) -> Result<IMFMediaType> {
     }
 }
 
+#[cfg(target_os = "linux")]
+impl Writer {
+    fn open(path: &Path, sps: &[u8], _params: &[u8], audio: Option<AudioSpec>) -> Result<Self> {
+        use crate::media::gst_util;
+        sps_dimensions(sps).ok_or_else(|| Error::Media("SPS de vídeo no válido".into()))?;
+        let location = path.to_string_lossy().replace('"', "\\\"");
+        let mut description = format!(
+            "appsrc name=v format=time is-live=false \
+               caps=video/x-h264,stream-format=byte-stream,alignment=au ! \
+             h264parse ! queue ! mp4mux name=mux faststart=true ! filesink location=\"{location}\""
+        );
+        let encoder = gst_util::first_available(&["fdkaacenc", "avenc_aac", "voaacenc"]);
+        let audio = match (audio, encoder) {
+            (Some(spec), Some(encoder)) => {
+                description.push_str(&format!(
+                    " appsrc name=a format=time is-live=false \
+                       caps=audio/x-raw,format=S16LE,layout=interleaved,rate={},channels={} ! \
+                     audioconvert ! {encoder} bitrate=192000 ! aacparse ! queue ! mux.",
+                    spec.sample_rate, spec.channels
+                ));
+                Some((1, spec))
+            }
+            (Some(_), None) => {
+                return Err(Error::Media("no hay ningún codificador AAC de GStreamer".into()));
+            }
+            (None, _) => None,
+        };
+        let pipeline = gst_util::parse_pipeline(&description)?;
+        let video = gst_util::app_src(&pipeline, "v")?;
+        let audio_src = if audio.is_some() { Some(gst_util::app_src(&pipeline, "a")?) } else { None };
+        pipeline.set_state(gst::State::Playing)?;
+        Ok(Self {
+            sink: Sink { pipeline, video, audio: audio_src },
+            video: 0,
+            audio,
+            path: path.to_owned(),
+            sps: sps.to_vec(),
+            base: None,
+            last_ts: -1,
+            clock: None,
+            audio_samples: 0,
+            frames: 0,
+        })
+    }
+
+    fn write(&self, stream: u32, bytes: &[u8], ts: i64, duration: i64, clean: bool) -> Result<()> {
+        let src = if stream == self.video { Some(&self.sink.video) } else { self.sink.audio.as_ref() };
+        let Some(src) = src else { return Ok(()) };
+        let mut buffer = gst::Buffer::from_slice(bytes.to_vec());
+        {
+            let b = buffer.make_mut();
+            b.set_pts(gst::ClockTime::from_nseconds(ts.max(0) as u64 * 100));
+            b.set_duration(gst::ClockTime::from_nseconds(duration.max(0) as u64 * 100));
+            if !clean {
+                b.set_flags(gst::BufferFlags::DELTA_UNIT);
+            }
+        }
+        src.push_buffer(buffer).map_err(|e| Error::Media(format!("grabación: {e:?}")))?;
+        crate::media::gst_util::check_bus(&self.sink.pipeline)
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn finalize_sink(sink: &Sink) -> Result<()> {
+    let _ = sink.video.end_of_stream();
+    if let Some(audio) = &sink.audio {
+        let _ = audio.end_of_stream();
+    }
+    let result = match sink.pipeline.bus() {
+        Some(bus) => {
+            let msg = bus.timed_pop_filtered(gst::ClockTime::from_seconds(10), &[gst::MessageType::Eos, gst::MessageType::Error]);
+            match msg.as_ref().map(|m| m.view()) {
+                Some(gst::MessageView::Eos(_)) => Ok(()),
+                Some(gst::MessageView::Error(e)) => Err(Error::Media(e.error().to_string())),
+                _ => Err(Error::Media("la grabación no se cerró a tiempo".into())),
+            }
+        }
+        None => Ok(()),
+    };
+    let _ = sink.pipeline.set_state(gst::State::Null);
+    result
+}
+
+#[cfg(target_os = "linux")]
+impl Drop for Sink {
+    fn drop(&mut self) {
+        let _ = self.pipeline.set_state(gst::State::Null);
+    }
+}
+
+#[cfg(windows)]
+fn finalize_sink(sink: &Sink) -> Result<()> {
+    // SAFETY: cierre del escritor propio.
+    unsafe { sink.Finalize()? };
+    Ok(())
+}
+
+#[cfg(windows)]
 impl Writer {
     fn open(path: &Path, sps: &[u8], params: &[u8], audio: Option<AudioSpec>) -> Result<Self> {
         let video_t = video_type(sps, params)?;
@@ -642,7 +810,9 @@ impl Writer {
         }
         Ok(())
     }
+}
 
+impl Writer {
     fn write_video(&mut self, unit: &[u8], ts: i64, idr: bool) -> Result<()> {
         let ts = ts.max(self.last_ts + 1);
         self.last_ts = ts;
@@ -700,8 +870,7 @@ impl Writer {
             let end = this.last_ts + FRAME_DURATION;
             this.silence_until(end, zeros)?;
         }
-        // SAFETY: cierre del escritor propio.
-        unsafe { this.sink.Finalize()? };
+        finalize_sink(&this.sink)?;
         Ok(this.path)
     }
 }
@@ -851,7 +1020,11 @@ impl Session<'_> {
 }
 
 fn run(config: RecorderConfig, rx: &Receiver<Msg>, shared: &Shared, notify: &Notify) {
-    if let Err(e) = mf::ensure_started() {
+    #[cfg(windows)]
+    let started = mf::ensure_started();
+    #[cfg(target_os = "linux")]
+    let started = crate::media::gst_util::init();
+    if let Err(e) = started {
         (notify)(RecorderEvent::Failed(e.to_string()));
         return;
     }
@@ -908,7 +1081,7 @@ fn run(config: RecorderConfig, rx: &Receiver<Msg>, shared: &Shared, notify: &Not
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, windows))]
 mod tests {
     use std::sync::Arc;
 

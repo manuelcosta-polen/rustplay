@@ -1,14 +1,31 @@
 use crate::Result;
 
 mod alac_encoder;
+#[cfg(windows)]
 mod decoder;
+#[cfg(target_os = "linux")]
+#[path = "linux/decoder.rs"]
+mod decoder;
+#[cfg(windows)]
+mod devices;
+#[cfg(target_os = "linux")]
+#[path = "linux/devices.rs"]
 mod devices;
 mod eld;
+#[cfg(windows)]
 mod loopback;
+#[cfg(target_os = "linux")]
+#[path = "linux/loopback.rs"]
+mod loopback;
+#[cfg(windows)]
 mod renderer;
+#[cfg(target_os = "linux")]
+#[path = "linux/renderer.rs"]
+mod renderer;
+#[cfg(windows)]
 mod wasapi;
 
-#[cfg(test)]
+#[cfg(all(test, windows))]
 pub(crate) mod tests;
 
 pub use alac_encoder::AlacEncoder;

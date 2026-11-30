@@ -4,8 +4,18 @@ use std::io;
 pub enum Error {
     #[error("error de E/S: {0}")]
     Io(#[from] io::Error),
+    #[cfg(windows)]
     #[error("error de Windows: {0}")]
     Windows(#[from] windows::core::Error),
+    #[cfg(target_os = "linux")]
+    #[error("error de GStreamer: {0}")]
+    Glib(#[from] gstreamer::glib::Error),
+    #[cfg(target_os = "linux")]
+    #[error("error de GStreamer: {0}")]
+    GstBool(#[from] gstreamer::glib::BoolError),
+    #[cfg(target_os = "linux")]
+    #[error("error de GStreamer: no se pudo cambiar el estado de la canalización")]
+    GstState(#[from] gstreamer::StateChangeError),
     #[error("plist no válido: {0}")]
     Plist(#[from] plist::Error),
     #[error("error de protocolo: {0}")]
